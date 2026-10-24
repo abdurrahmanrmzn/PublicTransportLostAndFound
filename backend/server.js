@@ -10,6 +10,7 @@ const locationRoutes = require("./routes/locationRoutes");
 const lostItemRoutes = require("./routes/lostItemRoutes");
 const foundItemRoutes = require("./routes/foundItemRoutes");
 const authRoutes = require("./routes/authRoutes");
+const claimRoutes = require("./routes/claimRoutes");
 
 const app = express();
 const PORT = 5000;
@@ -29,6 +30,7 @@ app.use("/api/locations", locationRoutes);
 app.use("/api/lost-items", lostItemRoutes);
 app.use("/api/found-items", foundItemRoutes);
 app.use("/api/auth", authRoutes);
+app.use("/api/claims", claimRoutes);
 
 app.get("/", (req, res) => {
     res.json({
