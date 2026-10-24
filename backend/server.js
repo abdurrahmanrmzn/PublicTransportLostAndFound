@@ -4,6 +4,7 @@ const cors = require("cors");
 const { connectDB } = require("./config/db");
 const depotRoutes = require("./routes/depotRoutes");
 const routeRoutes = require("./routes/routeRoutes");
+const categoryRoutes = require("./routes/categoryRoutes");
 
 const app = express();
 const PORT = 5000;
@@ -18,6 +19,7 @@ app.use((req, res, next) => {
 
 app.use("/api/depots", depotRoutes);
 app.use("/api/routes", routeRoutes);
+app.use("/api/categories", categoryRoutes);
 
 app.get("/", (req, res) => {
     res.json({
