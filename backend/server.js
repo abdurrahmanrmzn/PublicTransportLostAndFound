@@ -5,6 +5,7 @@ const { connectDB } = require("./config/db");
 const depotRoutes = require("./routes/depotRoutes");
 const routeRoutes = require("./routes/routeRoutes");
 const categoryRoutes = require("./routes/categoryRoutes");
+const locationRoutes = require("./routes/locationRoutes");
 
 const app = express();
 const PORT = 5000;
@@ -20,6 +21,7 @@ app.use((req, res, next) => {
 app.use("/api/depots", depotRoutes);
 app.use("/api/routes", routeRoutes);
 app.use("/api/categories", categoryRoutes);
+app.use("/api/locations", locationRoutes);
 
 app.get("/", (req, res) => {
     res.json({
