@@ -8,12 +8,16 @@ const api = axios.create({
     },
 });
 
-// Automatically attach the saved JWT to protected requests.
 api.interceptors.request.use((config) => {
     const token = sessionStorage.getItem("token");
 
     if (token) {
         config.headers.Authorization = `Bearer ${token}`;
+    }
+
+    // Let the browser set the multipart boundary for FormData
+    if (config.data instanceof FormData) {
+        delete config.headers["Content-Type"];
     }
 
     return config;

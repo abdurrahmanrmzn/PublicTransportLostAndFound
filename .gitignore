@@ -16,3 +16,7 @@ build/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# User-uploaded images
+backend/uploads/*
+!backend/uploads/.gitkeep

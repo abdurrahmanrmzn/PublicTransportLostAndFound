@@ -1,6 +1,10 @@
 
 import { Routes, Route, Navigate } from "react-router-dom";
 import { useAuth } from "./context/AuthContext";
+import ReportLostItem from "./pages/ReportLostItem";
+import ReportFoundItem from "./pages/ReportFoundItem";
+import BrowseFoundItems from "./pages/BrowseFoundItems";
+import MatchingSuggestions from "./pages/MatchingSuggestions";
 
 import Login from "./pages/Login";
 import PassengerDashboard from "./pages/PassengerDashboard";
@@ -51,6 +55,42 @@ function App() {
                 element={
                     <ProtectedRoute allowedRole="Passenger">
                         <PassengerDashboard />
+                    </ProtectedRoute>
+                }
+            />
+
+            <Route
+                path="/passenger/browse-found-items"
+                element={
+                    <ProtectedRoute allowedRole="Passenger">
+                        <BrowseFoundItems />
+                    </ProtectedRoute>
+                }
+            />
+
+            <Route
+                path="/passenger/matching-suggestions"
+                element={
+                    <ProtectedRoute allowedRole="Passenger">
+                        <MatchingSuggestions />
+                    </ProtectedRoute>
+                }
+            />
+
+            <Route
+                path="/passenger/report-lost-item"
+                element={
+                    <ProtectedRoute allowedRole="Passenger">
+                        <ReportLostItem />
+                    </ProtectedRoute>
+                }
+            />
+
+            <Route
+                path="/passenger/report-found-item"
+                element={
+                    <ProtectedRoute allowedRole="Passenger">
+                        <ReportFoundItem />
                     </ProtectedRoute>
                 }
             />
