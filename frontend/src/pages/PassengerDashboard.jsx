@@ -11,19 +11,17 @@ function PassengerDashboard() {
     const [matchesLoading, setMatchesLoading] = useState(true);
     const [matchError, setMatchError] = useState(false);
 
+    const [unreadCount, setUnreadCount] = useState(0);
+
     const cardClass = "rounded-xl bg-white p-6 shadow-sm";
 
     const buttonClass =
         "mt-5 inline-block rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700";
 
     useEffect(() => {
-        async function fetchMatchCount() {
+        async function fetchDashboardData() {
             try {
-                setMatchesLoading(true);
-                setMatchError(false);
-
                 const response = await api.get("/matches");
-
                 setMatchCount(response.data.totalMatches || 0);
             } catch (error) {
                 console.error("Failed to retrieve matching count:", error);
@@ -31,9 +29,21 @@ function PassengerDashboard() {
             } finally {
                 setMatchesLoading(false);
             }
+
+            try {
+                const response = await api.get("/notifications");
+
+                const unread = response.data.filter(
+                    (notification) => !notification.is_read
+                ).length;
+
+                setUnreadCount(unread);
+            } catch (error) {
+                console.error("Failed to retrieve notifications:", error);
+            }
         }
 
-        fetchMatchCount();
+        fetchDashboardData();
     }, []);
 
     return (
@@ -67,15 +77,10 @@ function PassengerDashboard() {
                         <h3 className="text-lg font-semibold text-slate-800">
                             Report Lost Item
                         </h3>
-
                         <p className="mt-2 text-sm text-slate-500">
                             Submit a report for an item you lost.
                         </p>
-
-                        <Link
-                            to="/passenger/report-lost-item"
-                            className={buttonClass}
-                        >
+                        <Link to="/passenger/report-lost-item" className={buttonClass}>
                             Report Now
                         </Link>
                     </div>
@@ -85,15 +90,10 @@ function PassengerDashboard() {
                         <h3 className="text-lg font-semibold text-slate-800">
                             Report Found Item
                         </h3>
-
                         <p className="mt-2 text-sm text-slate-500">
                             Report an item you found during your journey.
                         </p>
-
-                        <Link
-                            to="/passenger/report-found-item"
-                            className={buttonClass}
-                        >
+                        <Link to="/passenger/report-found-item" className={buttonClass}>
                             Report Now
                         </Link>
                     </div>
@@ -103,15 +103,10 @@ function PassengerDashboard() {
                         <h3 className="text-lg font-semibold text-slate-800">
                             Browse Found Items
                         </h3>
-
                         <p className="mt-2 text-sm text-slate-500">
                             Search for items reported as found.
                         </p>
-
-                        <Link
-                            to="/passenger/browse-found-items"
-                            className={buttonClass}
-                        >
+                        <Link to="/passenger/browse-found-items" className={buttonClass}>
                             Browse Found Items
                         </Link>
                     </div>
@@ -121,16 +116,42 @@ function PassengerDashboard() {
                         <h3 className="text-lg font-semibold text-slate-800">
                             My Claims
                         </h3>
-
                         <p className="mt-2 text-sm text-slate-500">
                             Track your submitted claims and collection status.
                         </p>
-
-                        <Link
-                            to="/passenger/my-claims"
-                            className={buttonClass}
-                        >
+                        <Link to="/passenger/my-claims" className={buttonClass}>
                             View My Claims
+                        </Link>
+                    </div>
+
+                    {/* Notifications */}
+                    <div className={cardClass}>
+                        <div className="flex items-center justify-between">
+                            <h3 className="text-lg font-semibold text-slate-800">
+                                Notifications
+                            </h3>
+
+                            {unreadCount > 0 && (
+                                <span className="rounded-full bg-red-100 px-3 py-1 text-sm font-semibold text-red-700">
+                                    {unreadCount} unread
+                                </span>
+                            )}
+                        </div>
+
+                        <p className="mt-2 text-sm text-slate-500">
+                            View updates about your claims and reported items.
+                        </p>
+
+                        <p className="mt-4 text-3xl font-bold text-blue-600">
+                            {unreadCount}
+                        </p>
+
+                        <p className="mt-1 text-sm text-slate-500">
+                            Unread notifications
+                        </p>
+
+                        <Link to="/passenger/notifications" className={buttonClass}>
+                            View Notifications
                         </Link>
                     </div>
 
@@ -166,7 +187,6 @@ function PassengerDashboard() {
                                     <p className="text-3xl font-bold text-green-600">
                                         {matchCount}
                                     </p>
-
                                     <p className="mt-1 text-sm text-slate-500">
                                         {matchCount === 1
                                             ? "Potential match found"
@@ -176,10 +196,7 @@ function PassengerDashboard() {
                             )}
                         </div>
 
-                        <Link
-                            to="/passenger/matching-suggestions"
-                            className={buttonClass}
-                        >
+                        <Link to="/passenger/matching-suggestions" className={buttonClass}>
                             View Matching Suggestions
                         </Link>
                     </div>

@@ -11,8 +11,23 @@ function BrowseFoundItems() {
     const [searchTerm, setSearchTerm] = useState("");
     const [categoryFilter, setCategoryFilter] = useState("All");
     const [transportFilter, setTransportFilter] = useState("All");
+    const [selectedItem, setSelectedItem] = useState(null);
+    const [lostItems, setLostItems] = useState([]);
+    const [selectedLostItem, setSelectedLostItem] = useState("");
+    const [evidence, setEvidence] = useState("");
+    const [claimLoading, setClaimLoading] = useState(false);
+    const [claimMessage, setClaimMessage] = useState("");
+    const [claimError, setClaimError] = useState("");
 
     useEffect(() => {
+        async function fetchLostItems() {
+            try {
+                const response = await api.get("/lost-items");
+                setLostItems(response.data || []);
+            } catch (error) {
+                console.error("Failed to retrieve lost items:", error);
+            }
+        }
         async function fetchFoundItems() {
             try {
                 setLoading(true);
@@ -29,6 +44,7 @@ function BrowseFoundItems() {
         }
 
         fetchFoundItems();
+        fetchLostItems();
     }, []);
 
     const categories = [
@@ -56,6 +72,40 @@ function BrowseFoundItems() {
 
         return matchesSearch && matchesCategory && matchesTransport;
     });
+
+    async function handleSubmitClaim() {
+        if (!selectedLostItem || !evidence.trim()) {
+            setClaimError("Please select your lost-item report and provide claim evidence.");
+            return;
+        }
+
+        try {
+            setClaimLoading(true);
+            setClaimError("");
+            setClaimMessage("");
+
+            const response = await api.post("/claims", {
+                foundItemId: selectedItem.found_item_id,
+                lostItemId: Number(selectedLostItem),
+                evidence: evidence.trim()
+            });
+
+            setClaimMessage(
+                response.data.message || "Claim submitted successfully."
+            );
+
+            setSelectedLostItem("");
+            setEvidence("");
+
+        } catch (error) {
+            setClaimError(
+                error.response?.data?.message ||
+                "Failed to submit your claim."
+            );
+        } finally {
+            setClaimLoading(false);
+        }
+    }
 
     function formatDate(date) {
         return new Date(date).toLocaleDateString("en-GB", {
@@ -240,10 +290,16 @@ function BrowseFoundItems() {
 
                                         <div className="mt-5 border-t border-slate-100 pt-4">
                                             <button
-                                                disabled
-                                                className="w-full cursor-not-allowed rounded-lg bg-slate-200 px-4 py-2.5 text-sm font-medium text-slate-500"
+                                                onClick={() => {
+                                                    setSelectedItem(item);
+                                                    setSelectedLostItem("");
+                                                    setEvidence("");
+                                                    setClaimMessage("");
+                                                    setClaimError("");
+                                                }}
+                                                className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700"
                                             >
-                                                Claim Feature Coming Soon
+                                                Submit Claim
                                             </button>
                                         </div>
 
@@ -255,6 +311,111 @@ function BrowseFoundItems() {
                     )}
 
                 </div>
+                {/* Claim Submission Modal */}
+                    {selectedItem && (
+                        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+                            <div className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
+
+                                <div className="flex items-center justify-between">
+                                    <h2 className="text-xl font-bold text-slate-800">
+                                        Submit Item Claim
+                                    </h2>
+
+                                    <button
+                                        onClick={() => setSelectedItem(null)}
+                                        disabled={claimLoading}
+                                        className="text-2xl text-slate-400 hover:text-slate-700"
+                                    >
+                                        &times;
+                                    </button>
+                                </div>
+
+                                <div className="mt-5 rounded-lg bg-slate-50 p-4">
+                                    <p className="text-sm text-slate-500">
+                                        Found Item
+                                    </p>
+
+                                    <p className="mt-1 font-semibold text-slate-800">
+                                        {selectedItem.description}
+                                    </p>
+                                </div>
+
+                                <div className="mt-5">
+                                    <label className="mb-2 block text-sm font-medium text-slate-700">
+                                        Select Your Lost Item
+                                    </label>
+
+                                    <select
+                                        value={selectedLostItem}
+                                        onChange={(e) => setSelectedLostItem(e.target.value)}
+                                        className="w-full rounded-lg border border-slate-300 px-4 py-3 text-sm outline-none focus:border-blue-500"
+                                    >
+                                        <option value="">Select a lost-item report</option>
+
+                                        {lostItems.map((item) => (
+                                            <option
+                                                key={item.lost_item_id}
+                                                value={item.lost_item_id}
+                                            >
+                                                {item.description}
+                                            </option>
+                                        ))}
+                                    </select>
+
+                                    {lostItems.length === 0 && (
+                                        <p className="mt-2 text-sm text-red-600">
+                                            No lost-item reports found. Please submit a lost-item report first.
+                                        </p>
+                                    )}
+                                </div>
+
+                                <div className="mt-5">
+                                    <label className="mb-2 block text-sm font-medium text-slate-700">
+                                        Claim Evidence
+                                    </label>
+
+                                    <textarea
+                                        rows="4"
+                                        value={evidence}
+                                        onChange={(e) => setEvidence(e.target.value)}
+                                        placeholder="Explain why this item belongs to you. Include identifying details."
+                                        className="w-full rounded-lg border border-slate-300 px-4 py-3 text-sm outline-none focus:border-blue-500"
+                                    />
+                                </div>
+
+                                {claimError && (
+                                    <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">
+                                        {claimError}
+                                    </p>
+                                )}
+
+                                {claimMessage && (
+                                    <p className="mt-4 rounded-lg bg-green-50 p-3 text-sm text-green-700">
+                                        {claimMessage}
+                                    </p>
+                                )}
+
+                                <div className="mt-6 flex justify-end gap-3">
+                                    <button
+                                        onClick={() => setSelectedItem(null)}
+                                        disabled={claimLoading}
+                                        className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+                                    >
+                                        Cancel
+                                    </button>
+
+                                    <button
+                                        onClick={handleSubmitClaim}
+                                        disabled={claimLoading || lostItems.length === 0}
+                                        className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                    >
+                                        {claimLoading ? "Submitting..." : "Submit Claim"}
+                                    </button>
+                                </div>
+
+                            </div>
+                        </div>
+                    )}
             </main>
         </div>
     );

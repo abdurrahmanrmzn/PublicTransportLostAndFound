@@ -274,6 +274,7 @@ router.post("/:id/review", authenticateToken, async (req, res) => {
                 SELECT
                     c.claim_id,
                     c.found_item_id,
+                    c.claimant_id,
                     c.status AS claim_status,
                     fi.status AS found_item_status
                 FROM dbo.Claims AS c WITH (UPDLOCK, HOLDLOCK)
@@ -324,7 +325,36 @@ router.post("/:id/review", authenticateToken, async (req, res) => {
                         AND status = 'Pending';
                     `);
 
+                    // Notify the passenger that their claim was approved.
+                await transaction.request()
+                    .input("userId", sql.Int, claim.claimant_id)
+                    .input(
+                        "message",
+                        sql.NVarChar(500),
+                        "Your claim has been approved. The found item is ready for collection at the assigned depot."
+                    )
+                    .input("type", sql.NVarChar(60), "ClaimUpdate")
+                    .query(`
+                        INSERT INTO dbo.Notifications
+                            (user_id, message, type)
+                        VALUES
+                            (@userId, @message, @type);
+                    `);
+
                 // Reject other pending claims for the same found item
+                // Retrieve passengers whose pending claims will be automatically rejected.
+                const otherClaimsResult = await transaction.request()
+                    .input("foundItemId", sql.Int, claim.found_item_id)
+                    .input("claimId", sql.Int, claimId)
+                    .query(`
+                        SELECT claim_id, claimant_id
+                        FROM dbo.Claims
+                        WHERE found_item_id = @foundItemId
+                        AND claim_id <> @claimId
+                        AND status = 'Pending';
+                    `);
+
+                // Reject other pending claims for the same found item.
                 await transaction.request()
                     .input("foundItemId", sql.Int, claim.found_item_id)
                     .input("claimId", sql.Int, claimId)
@@ -340,6 +370,24 @@ router.post("/:id/review", authenticateToken, async (req, res) => {
                         AND claim_id <> @claimId
                         AND status = 'Pending';
                     `);
+
+                // Notify each passenger whose claim was automatically rejected.
+                for (const otherClaim of otherClaimsResult.recordset) {
+                    await transaction.request()
+                        .input("userId", sql.Int, otherClaim.claimant_id)
+                        .input(
+                            "message",
+                            sql.NVarChar(500),
+                            "Your claim has been rejected because another passenger's claim for this item was approved."
+                        )
+                        .input("type", sql.NVarChar(60), "ClaimUpdate")
+                        .query(`
+                            INSERT INTO dbo.Notifications
+                                (user_id, message, type)
+                            VALUES
+                                (@userId, @message, @type);
+                        `);
+                }
 
                 // Mark the found item as awaiting collection
                 await transaction.request()
@@ -370,6 +418,23 @@ router.post("/:id/review", authenticateToken, async (req, res) => {
                     WHERE claim_id = @claimId
                       AND status = 'Pending';
                 `);
+                // Notify the passenger that their claim was rejected.
+                await transaction.request()
+                    .input("userId", sql.Int, claim.claimant_id)
+                    .input(
+                        "message",
+                        sql.NVarChar(500),
+                        notes
+                            ? `Your claim has been rejected. Reason: ${notes}`
+                            : "Your claim has been rejected by the depot staff."
+                    )
+                    .input("type", sql.NVarChar(60), "ClaimUpdate")
+                    .query(`
+                        INSERT INTO dbo.Notifications
+                            (user_id, message, type)
+                        VALUES
+                            (@userId, @message, @type);
+                    `);
         }
 
         await transaction.commit();

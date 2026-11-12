@@ -9,6 +9,7 @@ import MyClaims from "./pages/MyClaims";
 import Login from "./pages/Login";
 import PassengerDashboard from "./pages/PassengerDashboard";
 import DepotDashboard from "./pages/DepotDashboard";
+import Notifications from "./pages/Notifications";
 
 function ProtectedRoute({ children, allowedRole }) {
     const { user } = useAuth();
@@ -73,6 +74,15 @@ function App() {
                 element={
                     <ProtectedRoute allowedRole="Passenger">
                         <MatchingSuggestions />
+                    </ProtectedRoute>
+                }
+            />
+
+            <Route
+                path="/passenger/notifications"
+                element={
+                    <ProtectedRoute allowedRole="Passenger">
+                        <Notifications />
                     </ProtectedRoute>
                 }
             />

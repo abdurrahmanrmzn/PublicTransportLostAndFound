@@ -8,44 +8,55 @@ const { authenticateToken } = require("../middleware/auth");
 const upload = require("../config/upload");
 
 // GET all lost-item reports
-router.get("/", async (req, res) => {
+
+// GET lost-item reports belonging to the logged-in passenger
+router.get("/", authenticateToken, async (req, res) => {
     try {
+        if (req.user.role !== "Passenger") {
+            return res.status(403).json({
+                message: "Only passengers can view their lost-item reports."
+            });
+        }
+
         const pool = await connectDB();
 
-        const result = await pool.request().query(`
-            SELECT
-                li.lost_item_id,
-                li.user_id,
-                u.full_name AS passenger_name,
-                li.category_id,
-                c.category_name,
-                li.transport_type,
-                li.route_id,
-                tr.route_name,
-                tr.route_code,
-                li.start_point,
-                li.end_point,
-                li.location_id,
-                l.location_name,
-                li.location_details,
-                li.description,
-                li.colour,
-                li.lost_date,
-                li.status,
-                li.created_at,
-                li.updated_at
-            FROM dbo.LostItems AS li
-            INNER JOIN dbo.Users AS u
-                ON li.user_id = u.user_id
-            INNER JOIN dbo.Categories AS c
-                ON li.category_id = c.category_id
-            LEFT JOIN dbo.TransportRoutes AS tr
-                ON li.route_id = tr.route_id
-                AND li.transport_type = tr.transport_type
-            LEFT JOIN dbo.Locations AS l
-                ON li.location_id = l.location_id
-            ORDER BY li.created_at DESC;
-        `);
+        const result = await pool.request()
+            .input("userId", sql.Int, req.user.userId)
+            .query(`
+                SELECT
+                    li.lost_item_id,
+                    li.user_id,
+                    u.full_name AS passenger_name,
+                    li.category_id,
+                    c.category_name,
+                    li.transport_type,
+                    li.route_id,
+                    tr.route_name,
+                    tr.route_code,
+                    li.start_point,
+                    li.end_point,
+                    li.location_id,
+                    l.location_name,
+                    li.location_details,
+                    li.description,
+                    li.colour,
+                    li.lost_date,
+                    li.status,
+                    li.created_at,
+                    li.updated_at
+                FROM dbo.LostItems AS li
+                INNER JOIN dbo.Users AS u
+                    ON li.user_id = u.user_id
+                INNER JOIN dbo.Categories AS c
+                    ON li.category_id = c.category_id
+                LEFT JOIN dbo.TransportRoutes AS tr
+                    ON li.route_id = tr.route_id
+                    AND li.transport_type = tr.transport_type
+                LEFT JOIN dbo.Locations AS l
+                    ON li.location_id = l.location_id
+                WHERE li.user_id = @userId
+                ORDER BY li.created_at DESC;
+            `);
 
         return res.json(result.recordset);
 
@@ -57,6 +68,7 @@ router.get("/", async (req, res) => {
         });
     }
 });
+
 
 // POST a new lost-item report with optional images
 router.post(

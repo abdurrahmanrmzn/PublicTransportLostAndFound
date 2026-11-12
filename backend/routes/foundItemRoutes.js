@@ -488,10 +488,15 @@ router.post(
 
 
 // POST confirm physical collection by the passenger
+
+// POST confirm physical collection by the passenger
 router.post(
     "/:id/confirm-collection",
     authenticateToken,
     async (req, res) => {
+        let transaction;
+        let transactionStarted = false;
+
         try {
             if (
                 req.user.role !== "DepotStaff" ||
@@ -512,7 +517,40 @@ router.post(
 
             const pool = await connectDB();
 
-            const result = await pool.request()
+            transaction = new sql.Transaction(pool);
+            await transaction.begin();
+            transactionStarted = true;
+
+            // Retrieve the approved claimant and verify depot ownership
+            const claimResult = await transaction.request()
+                .input("foundItemId", sql.Int, foundItemId)
+                .input("depotId", sql.Int, req.user.depotId)
+                .query(`
+                    SELECT
+                        fi.found_item_id,
+                        c.claimant_id
+                    FROM dbo.FoundItems AS fi
+                    INNER JOIN dbo.Claims AS c
+                        ON c.found_item_id = fi.found_item_id
+                    WHERE fi.found_item_id = @foundItemId
+                      AND fi.depot_id = @depotId
+                      AND fi.status = 'AwaitingCollection'
+                      AND c.status = 'Approved';
+                `);
+
+            if (claimResult.recordset.length === 0) {
+                await transaction.rollback();
+                transactionStarted = false;
+
+                return res.status(409).json({
+                    message: "Item is not awaiting collection or has no approved claim at your depot."
+                });
+            }
+
+            const claimantId = claimResult.recordset[0].claimant_id;
+
+            // Update the found-item status
+            const updateResult = await transaction.request()
                 .input("foundItemId", sql.Int, foundItemId)
                 .input("depotId", sql.Int, req.user.depotId)
                 .query(`
@@ -523,31 +561,57 @@ router.post(
                         updated_at = SYSDATETIME()
                     WHERE found_item_id = @foundItemId
                       AND depot_id = @depotId
-                      AND status = 'AwaitingCollection'
-                      AND EXISTS (
-                          SELECT 1
-                          FROM dbo.Claims AS c
-                          WHERE c.found_item_id = @foundItemId
-                            AND c.status = 'Approved'
-                      );
+                      AND status = 'AwaitingCollection';
 
                     SELECT @@ROWCOUNT AS affectedRows;
                 `);
 
-            if (result.recordset[0].affectedRows === 0) {
-                return res.status(409).json({
-                    message: "Item is not awaiting collection or is not assigned to your depot."
-                });
+            if (updateResult.recordset[0].affectedRows === 0) {
+                throw new Error("Item collection update failed.");
             }
 
+            // Create collection notification
+            await transaction.request()
+                .input("userId", sql.Int, claimantId)
+                .input(
+                    "message",
+                    sql.NVarChar(500),
+                    "Your claimed item has been collected successfully. Thank you for using the Lost & Found System."
+                )
+                .input("type", sql.NVarChar(60), "ItemUpdate")
+                .query(`
+                    INSERT INTO dbo.Notifications (
+                        user_id,
+                        message,
+                        type
+                    )
+                    VALUES (
+                        @userId,
+                        @message,
+                        @type
+                    );
+                `);
+
+            await transaction.commit();
+            transactionStarted = false;
+
             return res.json({
-                message: "Item collection confirmed successfully.",
+                message: "Item collection confirmed and passenger notified successfully.",
                 foundItemId,
-                status: "Collected"
+                status: "Collected",
+                notifiedUserId: claimantId
             });
 
         } catch (error) {
             console.error("Confirm collection error:", error.message);
+
+            if (transactionStarted) {
+                try {
+                    await transaction.rollback();
+                } catch (rollbackError) {
+                    console.error("Rollback failed:", rollbackError.message);
+                }
+            }
 
             return res.status(500).json({
                 message: "Failed to confirm item collection."
@@ -555,6 +619,7 @@ router.post(
         }
     }
 );
+
 
 
 module.exports = router;

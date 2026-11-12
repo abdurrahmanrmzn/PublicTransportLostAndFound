@@ -16,6 +16,7 @@ const foundItemRoutes = require("./routes/foundItemRoutes");
 const authRoutes = require("./routes/authRoutes");
 const claimRoutes = require("./routes/claimRoutes");
 const matchingRoutes = require("./routes/matchingRoutes");
+const notificationRoutes = require("./routes/notificationRoutes");
 
 const app = express();
 const PORT = 5000;
@@ -46,6 +47,7 @@ app.use("/api/found-items", foundItemRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/claims", claimRoutes);
 app.use("/api/matches", matchingRoutes);
+app.use("/api/notifications", notificationRoutes);
 
 // Root endpoint
 app.get("/", (req, res) => {
