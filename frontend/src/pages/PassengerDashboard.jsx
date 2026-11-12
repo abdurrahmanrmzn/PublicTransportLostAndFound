@@ -123,8 +123,15 @@ function PassengerDashboard() {
                         </h3>
 
                         <p className="mt-2 text-sm text-slate-500">
-                            Track your submitted item claims.
+                            Track your submitted claims and collection status.
                         </p>
+
+                        <Link
+                            to="/passenger/my-claims"
+                            className={buttonClass}
+                        >
+                            View My Claims
+                        </Link>
                     </div>
 
                     {/* Matching Suggestions */}

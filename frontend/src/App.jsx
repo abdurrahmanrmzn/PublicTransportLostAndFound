@@ -5,7 +5,7 @@ import ReportLostItem from "./pages/ReportLostItem";
 import ReportFoundItem from "./pages/ReportFoundItem";
 import BrowseFoundItems from "./pages/BrowseFoundItems";
 import MatchingSuggestions from "./pages/MatchingSuggestions";
-
+import MyClaims from "./pages/MyClaims";
 import Login from "./pages/Login";
 import PassengerDashboard from "./pages/PassengerDashboard";
 import DepotDashboard from "./pages/DepotDashboard";
@@ -73,6 +73,15 @@ function App() {
                 element={
                     <ProtectedRoute allowedRole="Passenger">
                         <MatchingSuggestions />
+                    </ProtectedRoute>
+                }
+            />
+
+            <Route
+                path="/passenger/my-claims"
+                element={
+                    <ProtectedRoute allowedRole="Passenger">
+                        <MyClaims />
                     </ProtectedRoute>
                 }
             />
