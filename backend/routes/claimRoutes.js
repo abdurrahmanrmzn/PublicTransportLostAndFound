@@ -1,6 +1,6 @@
 
 const express = require("express");
-const { connectDB } = require("../config/db");
+const { sql, connectDB } = require("../config/db");
 const { authenticateToken } = require("../middleware/auth");
 
 const router = express.Router();
@@ -168,5 +168,237 @@ router.get("/", authenticateToken, async (req, res) => {
         });
     }
 });
+
+
+// GET approved claims awaiting physical collection
+router.get("/awaiting-collection", authenticateToken, async (req, res) => {
+    try {
+        if (
+            req.user.role !== "DepotStaff" ||
+            !Number.isInteger(req.user.depotId)
+        ) {
+            return res.status(403).json({
+                message: "Depot staff access required."
+            });
+        }
+
+        const pool = await connectDB();
+
+        const result = await pool.request()
+            .input("depotId", sql.Int, req.user.depotId)
+            .query(`
+                SELECT
+                    c.claim_id,
+                    c.claimant_id,
+                    u.full_name AS claimant_name,
+                    c.evidence,
+                    c.reviewed_at,
+                    fi.found_item_id,
+                    fi.description AS found_item_description,
+                    fi.colour,
+                    fi.transport_type,
+                    fi.found_date,
+                    fi.start_point,
+                    fi.end_point,
+                    fi.location_details,
+                    fi.status AS found_item_status
+                FROM dbo.Claims AS c
+                INNER JOIN dbo.Users AS u
+                    ON c.claimant_id = u.user_id
+                INNER JOIN dbo.FoundItems AS fi
+                    ON c.found_item_id = fi.found_item_id
+                WHERE c.status = 'Approved'
+                  AND fi.status = 'AwaitingCollection'
+                  AND fi.depot_id = @depotId
+                ORDER BY c.reviewed_at DESC;
+            `);
+
+        return res.json(result.recordset);
+
+    } catch (error) {
+        console.error("Awaiting collection error:", error.message);
+
+        return res.status(500).json({
+            message: "Failed to retrieve items awaiting collection."
+        });
+    }
+});
+
+
+// POST approve or reject a passenger claim
+router.post("/:id/review", authenticateToken, async (req, res) => {
+    let transaction;
+    let transactionStarted = false;
+
+    try {
+        // Only depot staff can review claims
+        if (
+            req.user.role !== "DepotStaff" ||
+            !Number.isInteger(req.user.depotId)
+        ) {
+            return res.status(403).json({
+                message: "Depot staff access required."
+            });
+        }
+
+        const claimId = Number(req.params.id);
+        const { decision, decisionNotes } = req.body;
+
+        if (
+            !Number.isInteger(claimId) ||
+            claimId <= 0 ||
+            !["approve", "reject"].includes(decision) ||
+            (decisionNotes !== undefined &&
+                decisionNotes !== null &&
+                (typeof decisionNotes !== "string" ||
+                    decisionNotes.length > 1000))
+        ) {
+            return res.status(400).json({
+                message: "Please provide valid claim review details."
+            });
+        }
+
+        const pool = await connectDB();
+
+        transaction = new sql.Transaction(pool);
+        await transaction.begin();
+        transactionStarted = true;
+
+        // Lock the found item while reviewing its claim
+        const claimRequest = transaction.request();
+
+            claimRequest.input("claimId", sql.Int, claimId);
+            claimRequest.input("depotId", sql.Int, req.user.depotId);
+
+            const claimResult = await claimRequest.query(`
+                SELECT
+                    c.claim_id,
+                    c.found_item_id,
+                    c.status AS claim_status,
+                    fi.status AS found_item_status
+                FROM dbo.Claims AS c WITH (UPDLOCK, HOLDLOCK)
+                INNER JOIN dbo.FoundItems AS fi WITH (UPDLOCK, HOLDLOCK)
+                    ON c.found_item_id = fi.found_item_id
+                WHERE c.claim_id = @claimId
+                  AND fi.depot_id = @depotId;
+            `);
+
+        if (claimResult.recordset.length === 0) {
+            await transaction.rollback();
+            transactionStarted = false;
+
+            return res.status(404).json({
+                message: "Claim not found in your depot."
+            });
+        }
+
+        const claim = claimResult.recordset[0];
+
+        if (
+            claim.claim_status !== "Pending" ||
+            claim.found_item_status !== "Published"
+        ) {
+            await transaction.rollback();
+            transactionStarted = false;
+
+            return res.status(409).json({
+                message: "This claim or found item is no longer available for review."
+            });
+        }
+
+        const notes = decisionNotes?.trim() || null;
+            if (decision === "approve") {
+                // Approve the selected claim
+                await transaction.request()
+                    .input("claimId", sql.Int, claimId)
+                    .input("reviewedBy", sql.Int, req.user.userId)
+                    .input("decisionNotes", sql.NVarChar(1000), notes)
+                    .query(`
+                        UPDATE dbo.Claims
+                        SET
+                            status = 'Approved',
+                            reviewed_by = @reviewedBy,
+                            reviewed_at = SYSDATETIME(),
+                            decision_notes = @decisionNotes
+                        WHERE claim_id = @claimId
+                        AND status = 'Pending';
+                    `);
+
+                // Reject other pending claims for the same found item
+                await transaction.request()
+                    .input("foundItemId", sql.Int, claim.found_item_id)
+                    .input("claimId", sql.Int, claimId)
+                    .input("reviewedBy", sql.Int, req.user.userId)
+                    .query(`
+                        UPDATE dbo.Claims
+                        SET
+                            status = 'Rejected',
+                            reviewed_by = @reviewedBy,
+                            reviewed_at = SYSDATETIME(),
+                            decision_notes = 'Another claim was approved for this item.'
+                        WHERE found_item_id = @foundItemId
+                        AND claim_id <> @claimId
+                        AND status = 'Pending';
+                    `);
+
+                // Mark the found item as awaiting collection
+                await transaction.request()
+                    .input("foundItemId", sql.Int, claim.found_item_id)
+                    .query(`
+                        UPDATE dbo.FoundItems
+                        SET
+                            status = 'AwaitingCollection',
+                            updated_at = SYSDATETIME()
+                        WHERE found_item_id = @foundItemId
+                        AND status = 'Published';
+                    `);
+
+            } else {
+
+            // Reject only the selected claim
+            await transaction.request()
+                .input("claimId", sql.Int, claimId)
+                .input("reviewedBy", sql.Int, req.user.userId)
+                .input("decisionNotes", sql.NVarChar(1000), notes)
+                .query(`
+                    UPDATE dbo.Claims
+                    SET
+                        status = 'Rejected',
+                        reviewed_by = @reviewedBy,
+                        reviewed_at = SYSDATETIME(),
+                        decision_notes = @decisionNotes
+                    WHERE claim_id = @claimId
+                      AND status = 'Pending';
+                `);
+        }
+
+        await transaction.commit();
+        transactionStarted = false;
+
+        return res.json({
+            message: decision === "approve"
+                ? "Claim approved successfully. Other pending claims were rejected and the item is awaiting collection."
+                : "Claim rejected successfully.",
+            claimId,
+            decision
+        });
+
+    } catch (error) {
+        if (transactionStarted) {
+            try {
+                await transaction.rollback();
+            } catch (rollbackError) {
+                console.error("Transaction rollback failed:", rollbackError.message);
+            }
+        }
+
+        console.error("Review claim error:", error.message);
+
+        return res.status(500).json({
+            message: "Failed to review claim."
+        });
+    }
+});
+
 
 module.exports = router;

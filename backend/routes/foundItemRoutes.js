@@ -107,11 +107,22 @@ router.get(
                         tr.route_code,
                         fi.location_id,
                         l.location_name,
+                        fi.start_point,
+                        fi.end_point,
+                        fi.location_details,
                         fi.description,
                         fi.colour,
                         fi.found_date,
                         fi.status,
-                        fi.created_at
+                        fi.created_at,
+                        (
+                            SELECT
+                                ii.image_id,
+                                ii.image_path
+                            FROM dbo.ItemImages AS ii
+                            WHERE ii.found_item_id = fi.found_item_id
+                            FOR JSON PATH
+                        ) AS images
                     FROM dbo.FoundItems AS fi
                     INNER JOIN dbo.Users AS u
                         ON fi.reported_by = u.user_id
@@ -123,14 +134,19 @@ router.get(
                     LEFT JOIN dbo.Locations AS l
                         ON fi.location_id = l.location_id
                     WHERE fi.status = 'PendingDepotReceipt'
-                      AND (
-                          fi.depot_id = @depotId
-                          OR fi.depot_id IS NULL
-                      )
+                    AND (
+                        fi.depot_id = @depotId
+                        OR fi.depot_id IS NULL
+                    )
                     ORDER BY fi.created_at ASC;
                 `);
 
-            return res.json(result.recordset);
+            const pendingItems = result.recordset.map((item) => ({
+                ...item,
+                images: JSON.parse(item.images || "[]")
+            }));
+
+            return res.json(pendingItems);
 
         } catch (error) {
             console.error("Error retrieving pending items:", error.message);
@@ -469,5 +485,76 @@ router.post(
         }
     }
 );
+
+
+// POST confirm physical collection by the passenger
+router.post(
+    "/:id/confirm-collection",
+    authenticateToken,
+    async (req, res) => {
+        try {
+            if (
+                req.user.role !== "DepotStaff" ||
+                !Number.isInteger(req.user.depotId)
+            ) {
+                return res.status(403).json({
+                    message: "Depot staff access required."
+                });
+            }
+
+            const foundItemId = Number(req.params.id);
+
+            if (!Number.isInteger(foundItemId) || foundItemId <= 0) {
+                return res.status(400).json({
+                    message: "Invalid found-item ID."
+                });
+            }
+
+            const pool = await connectDB();
+
+            const result = await pool.request()
+                .input("foundItemId", sql.Int, foundItemId)
+                .input("depotId", sql.Int, req.user.depotId)
+                .query(`
+                    UPDATE dbo.FoundItems
+                    SET
+                        status = 'Collected',
+                        collected_at = SYSDATETIME(),
+                        updated_at = SYSDATETIME()
+                    WHERE found_item_id = @foundItemId
+                      AND depot_id = @depotId
+                      AND status = 'AwaitingCollection'
+                      AND EXISTS (
+                          SELECT 1
+                          FROM dbo.Claims AS c
+                          WHERE c.found_item_id = @foundItemId
+                            AND c.status = 'Approved'
+                      );
+
+                    SELECT @@ROWCOUNT AS affectedRows;
+                `);
+
+            if (result.recordset[0].affectedRows === 0) {
+                return res.status(409).json({
+                    message: "Item is not awaiting collection or is not assigned to your depot."
+                });
+            }
+
+            return res.json({
+                message: "Item collection confirmed successfully.",
+                foundItemId,
+                status: "Collected"
+            });
+
+        } catch (error) {
+            console.error("Confirm collection error:", error.message);
+
+            return res.status(500).json({
+                message: "Failed to confirm item collection."
+            });
+        }
+    }
+);
+
 
 module.exports = router;
