@@ -1,15 +1,24 @@
 
 import { Routes, Route, Navigate } from "react-router-dom";
 import { useAuth } from "./context/AuthContext";
+
+import UserManagement from "./pages/admin/UserManagement";
+import DepotManagement from "./pages/admin/DepotManagement";
+import PassengerLayout from "./layouts/PassengerLayout";
+import DepotLayout from "./layouts/DepotLayout";
+
 import ReportLostItem from "./pages/ReportLostItem";
 import ReportFoundItem from "./pages/ReportFoundItem";
 import BrowseFoundItems from "./pages/BrowseFoundItems";
 import MatchingSuggestions from "./pages/MatchingSuggestions";
 import MyClaims from "./pages/MyClaims";
 import Login from "./pages/Login";
+import Register from "./pages/Register";
 import PassengerDashboard from "./pages/PassengerDashboard";
 import DepotDashboard from "./pages/DepotDashboard";
+import AdminDashboard from "./pages/AdminDashboard";
 import Notifications from "./pages/Notifications";
+import Home from "./pages/Home";
 
 function ProtectedRoute({ children, allowedRole }) {
     const { user } = useAuth();
@@ -37,11 +46,16 @@ function App() {
             return "/depot/dashboard";
         }
 
+        if (user?.role === "Admin") {
+            return "/admin/dashboard";
+        }
+
         return "/login";
     }
 
     return (
         <Routes>
+            {/* Public routes */}
             <Route
                 path="/login"
                 element={
@@ -52,79 +66,93 @@ function App() {
             />
 
             <Route
-                path="/passenger/dashboard"
+                path="/register"
                 element={
-                    <ProtectedRoute allowedRole="Passenger">
-                        <PassengerDashboard />
-                    </ProtectedRoute>
+                    user
+                        ? <Navigate to={getDashboardPath()} replace />
+                        : <Register />
                 }
             />
 
+            {/* Passenger routes */}
             <Route
-                path="/passenger/browse-found-items"
+                path="/passenger"
                 element={
                     <ProtectedRoute allowedRole="Passenger">
-                        <BrowseFoundItems />
+                        <PassengerLayout />
                     </ProtectedRoute>
                 }
-            />
+            >
+                <Route path="dashboard" element={<PassengerDashboard />} />
+                <Route path="browse-found-items" element={<BrowseFoundItems />} />
+                <Route path="matching-suggestions" element={<MatchingSuggestions />} />
+                <Route path="notifications" element={<Notifications />} />
+                <Route path="my-claims" element={<MyClaims />} />
+                <Route path="report-lost-item" element={<ReportLostItem />} />
+                <Route path="report-found-item" element={<ReportFoundItem />} />
+            </Route>
 
+            {/* Depot Staff routes */}
             <Route
-                path="/passenger/matching-suggestions"
-                element={
-                    <ProtectedRoute allowedRole="Passenger">
-                        <MatchingSuggestions />
-                    </ProtectedRoute>
-                }
-            />
-
-            <Route
-                path="/passenger/notifications"
-                element={
-                    <ProtectedRoute allowedRole="Passenger">
-                        <Notifications />
-                    </ProtectedRoute>
-                }
-            />
-
-            <Route
-                path="/passenger/my-claims"
-                element={
-                    <ProtectedRoute allowedRole="Passenger">
-                        <MyClaims />
-                    </ProtectedRoute>
-                }
-            />
-
-            <Route
-                path="/passenger/report-lost-item"
-                element={
-                    <ProtectedRoute allowedRole="Passenger">
-                        <ReportLostItem />
-                    </ProtectedRoute>
-                }
-            />
-
-            <Route
-                path="/passenger/report-found-item"
-                element={
-                    <ProtectedRoute allowedRole="Passenger">
-                        <ReportFoundItem />
-                    </ProtectedRoute>
-                }
-            />
-
-            <Route
-                path="/depot/dashboard"
+                path="/depot"
                 element={
                     <ProtectedRoute allowedRole="DepotStaff">
-                        <DepotDashboard />
+                        <DepotLayout />
+                    </ProtectedRoute>
+                }
+            >
+                <Route path="dashboard" element={<DepotDashboard />} />
+            </Route>
+
+            {/* Admin routes */}
+            <Route
+                path="/admin/dashboard"
+                element={
+                    <ProtectedRoute allowedRole="Admin">
+                        <AdminDashboard />
                     </ProtectedRoute>
                 }
             />
 
-            <Route path="/" element={<Navigate to="/login" replace />} />
-            <Route path="*" element={<Navigate to="/login" replace />} />
+            <Route
+                path="/admin/users"
+                element={
+                    <ProtectedRoute allowedRole="Admin">
+                        <UserManagement />
+                    </ProtectedRoute>
+                }
+            />
+
+            <Route
+                path="/admin/depots"
+                element={
+                    <ProtectedRoute allowedRole="Admin">
+                        <DepotManagement />
+                    </ProtectedRoute>
+                }
+            />
+
+            {/* Default routes */}
+            {/* Public landing page */}
+            <Route
+                path="/"
+                element={
+                    user
+                        ? <Navigate to={getDashboardPath()} replace />
+                        : <Home />
+                }
+            />
+
+            {/* Unknown routes */}
+            <Route
+                path="*"
+                element={
+                    <Navigate
+                        to={user ? getDashboardPath() : "/"}
+                        replace
+                    />
+                }
+            />
         </Routes>
     );
 }

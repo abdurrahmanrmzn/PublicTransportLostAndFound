@@ -1,11 +1,13 @@
 
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
 function Login() {
     const { login, loading } = useAuth();
     const navigate = useNavigate();
+    const location = useLocation();
+    const successMessage = location.state?.message;
 
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
@@ -26,6 +28,8 @@ function Login() {
             navigate("/passenger/dashboard");
         } else if (result.user.role === "DepotStaff") {
             navigate("/depot/dashboard");
+        } else if (result.user.role === "Admin") {
+            navigate("/admin/dashboard");
         } else {
             setError("Your account has an unsupported role.");
         }
@@ -47,6 +51,14 @@ function Login() {
                 <h2 className="mb-6 text-2xl font-semibold text-slate-800">
                     Welcome Back
                 </h2>
+                {successMessage && (
+                    <p
+                        role="status"
+                        className="mb-5 rounded-lg bg-green-50 p-3 text-sm text-green-700"
+                    >
+                        {successMessage}
+                    </p>
+                )}
 
                 <form onSubmit={handleSubmit} className="space-y-5">
 
@@ -93,6 +105,16 @@ function Login() {
                     </button>
 
                 </form>
+                <p className="mt-6 text-center text-sm text-slate-600">
+                    Don't have an account?{" "}
+                    <button
+                        type="button"
+                        onClick={() => navigate("/register")}
+                        className="font-semibold text-blue-600 hover:text-blue-800"
+                    >
+                        Create Account
+                    </button>
+                </p>
 
                 <p className="mt-6 text-center text-xs text-slate-500">
                     Public Transport Lost and Found Management System

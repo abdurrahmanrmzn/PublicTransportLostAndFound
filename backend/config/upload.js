@@ -4,43 +4,36 @@ const path = require("path");
 const fs = require("fs");
 const crypto = require("crypto");
 
-// Create uploads directory if it does not exist
 const uploadDirectory = path.join(__dirname, "../uploads");
 
 if (!fs.existsSync(uploadDirectory)) {
     fs.mkdirSync(uploadDirectory, { recursive: true });
 }
 
-// Configure image storage
+const allowedTypes = {
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp"
+};
+
 const storage = multer.diskStorage({
     destination: (req, file, cb) => {
         cb(null, uploadDirectory);
     },
-
     filename: (req, file, cb) => {
-        const uniqueName =
-            `${crypto.randomUUID()}${path.extname(file.originalname).toLowerCase()}`;
-
+        const uniqueName = `${crypto.randomUUID()}${path.extname(file.originalname).toLowerCase()}`;
         cb(null, uniqueName);
     }
 });
 
-// Validate image types
 function fileFilter(req, file, cb) {
-    const allowedTypes = [
-        "image/jpeg",
-        "image/png",
-        "image/webp"
-    ];
-
-    if (allowedTypes.includes(file.mimetype)) {
-        cb(null, true);
-    } else {
-        cb(new Error("Only JPG, PNG and WEBP images are allowed."));
+    if (!allowedTypes[file.mimetype]) {
+        return cb(new Error("Only JPG, PNG and WEBP images are allowed."));
     }
+
+    cb(null, true);
 }
 
-// Configure Multer
 const upload = multer({
     storage,
     fileFilter,
@@ -50,4 +43,45 @@ const upload = multer({
     }
 });
 
-module.exports = upload;
+// Verify actual file content after Multer saves it.
+async function validateImageContent(req, res, next) {
+    const uploadedFiles = req.files || [];
+
+    try {
+        const { fileTypeFromFile } = await import("file-type");
+
+        for (const file of uploadedFiles) {
+            const detectedType = await fileTypeFromFile(file.path);
+
+            const expectedExtension = allowedTypes[file.mimetype];
+
+            if (
+                !detectedType ||
+                detectedType.mime !== file.mimetype ||
+                detectedType.ext !== expectedExtension.replace(".", "")
+            ) {
+                throw new Error("Invalid image content. Please upload a genuine JPG, PNG or WEBP image.");
+            }
+        }
+
+        next();
+
+    } catch (error) {
+        for (const file of uploadedFiles) {
+            try {
+                await fs.promises.unlink(file.path);
+            } catch (cleanupError) {
+                console.error("File cleanup failed:", cleanupError.message);
+            }
+        }
+
+        return res.status(400).json({
+            message: error.message
+        });
+    }
+}
+
+module.exports = {
+    upload,
+    validateImageContent
+};

@@ -17,12 +17,25 @@ const authRoutes = require("./routes/authRoutes");
 const claimRoutes = require("./routes/claimRoutes");
 const matchingRoutes = require("./routes/matchingRoutes");
 const notificationRoutes = require("./routes/notificationRoutes");
+const adminRoutes = require("./routes/adminRoutes");
 
 const app = express();
 const PORT = 5000;
 
-app.use(cors());
-app.use(express.json());
+const allowedOrigins = [
+    "http://localhost:5173"
+];
+
+app.use(cors({
+    origin: (origin, callback) => {
+        if (!origin || allowedOrigins.includes(origin)) {
+            return callback(null, true);
+        }
+
+        return callback(new Error("Not allowed by CORS"));
+    }
+}));
+app.use(express.json({ limit: "1mb" }));
 
 
 // Serve uploaded images
@@ -48,11 +61,40 @@ app.use("/api/auth", authRoutes);
 app.use("/api/claims", claimRoutes);
 app.use("/api/matches", matchingRoutes);
 app.use("/api/notifications", notificationRoutes);
+app.use("/api/admin", adminRoutes);
 
 // Root endpoint
 app.get("/", (req, res) => {
     res.json({
         message: "Lost and Found API is running"
+    });
+});
+
+// Centralised error handling middleware
+app.use((err, req, res, next) => {
+    console.error("API Error:", err.message);
+
+    if (res.headersSent) {
+        return next(err);
+    }
+
+    // Handle oversized JSON requests
+    if (err.type === "entity.too.large") {
+        return res.status(413).json({
+            message: "Request payload is too large."
+        });
+    }
+
+    // Handle CORS errors
+    if (err.message === "Not allowed by CORS") {
+        return res.status(403).json({
+            message: "Origin not allowed."
+        });
+    }
+
+    // Handle other unexpected errors
+    return res.status(500).json({
+        message: "An internal server error occurred."
     });
 });
 

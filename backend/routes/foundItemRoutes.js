@@ -1,5 +1,6 @@
+
 const fs = require("fs");
-const upload = require("../config/upload");
+const { upload, validateImageContent } = require("../config/upload");
 const express = require("express");
 const router = express.Router();
 
@@ -36,13 +37,13 @@ router.get("/", async (req, res) => {
                 fi.created_at,
                 fi.updated_at,
                 (
-                SELECT
-                    ii.image_id,
-                    ii.image_path
-                FROM dbo.ItemImages AS ii
-                WHERE ii.found_item_id = fi.found_item_id
-                FOR JSON PATH
-            ) AS images
+                    SELECT
+                        ii.image_id,
+                        ii.image_path
+                    FROM dbo.ItemImages AS ii
+                    WHERE ii.found_item_id = fi.found_item_id
+                    FOR JSON PATH
+                ) AS images
             FROM dbo.FoundItems AS fi
             INNER JOIN dbo.Categories AS c
                 ON fi.category_id = c.category_id
@@ -74,6 +75,7 @@ router.get("/", async (req, res) => {
         });
     }
 });
+
 
 // GET pending found items for the authenticated depot
 router.get(
@@ -107,6 +109,7 @@ router.get(
                         tr.route_code,
                         fi.location_id,
                         l.location_name,
+                        fi.depot_id,
                         fi.start_point,
                         fi.end_point,
                         fi.location_details,
@@ -134,10 +137,7 @@ router.get(
                     LEFT JOIN dbo.Locations AS l
                         ON fi.location_id = l.location_id
                     WHERE fi.status = 'PendingDepotReceipt'
-                    AND (
-                        fi.depot_id = @depotId
-                        OR fi.depot_id IS NULL
-                    )
+                      AND fi.depot_id = @depotId
                     ORDER BY fi.created_at ASC;
                 `);
 
@@ -174,6 +174,7 @@ router.post(
             next();
         });
     },
+    validateImageContent,
     async (req, res) => {
         const uploadedFiles = req.files || [];
         let transaction;
@@ -192,6 +193,7 @@ router.post(
                 transportType,
                 routeId,
                 locationId,
+                depotId,
                 startPoint,
                 endPoint,
                 locationDetails,
@@ -200,8 +202,9 @@ router.post(
                 foundDate
             } = req.body;
 
-            // Parse optional IDs
+            // Parse submitted IDs
             const parsedCategoryId = Number(categoryId);
+            const parsedDepotId = Number(depotId);
             const parsedRouteId = routeId ? Number(routeId) : null;
             const parsedLocationId = locationId ? Number(locationId) : null;
 
@@ -224,6 +227,8 @@ router.post(
             // Validate submitted information
             if (
                 !Number.isInteger(parsedCategoryId) ||
+                !Number.isInteger(parsedDepotId) ||
+                parsedDepotId <= 0 ||
                 !["Bus", "Train"].includes(transportType) ||
                 typeof description !== "string" ||
                 !description.trim() ||
@@ -264,6 +269,22 @@ router.post(
             if (categoryResult.recordset.length === 0) {
                 return res.status(400).json({
                     message: "Selected category does not exist or is inactive."
+                });
+            }
+
+            // Verify that the selected depot exists and is active
+            const depotResult = await pool.request()
+                .input("depotId", sql.Int, parsedDepotId)
+                .query(`
+                    SELECT depot_id
+                    FROM dbo.Depots
+                    WHERE depot_id = @depotId
+                      AND is_active = 1;
+                `);
+
+            if (depotResult.recordset.length === 0) {
+                return res.status(400).json({
+                    message: "Selected depot does not exist or is inactive."
                 });
             }
 
@@ -310,13 +331,14 @@ router.post(
             await transaction.begin();
             transactionStarted = true;
 
-            // Insert found-item report
+            // Insert found-item report with selected depot
             const itemResult = await transaction.request()
                 .input("reportedBy", sql.Int, req.user.userId)
                 .input("categoryId", sql.Int, parsedCategoryId)
                 .input("transportType", sql.NVarChar(10), transportType)
                 .input("routeId", sql.Int, parsedRouteId)
                 .input("locationId", sql.Int, parsedLocationId)
+                .input("depotId", sql.Int, parsedDepotId)
                 .input("startPoint", sql.NVarChar(150), parsedStartPoint)
                 .input("endPoint", sql.NVarChar(150), parsedEndPoint)
                 .input("locationDetails", sql.NVarChar(250), parsedLocationDetails)
@@ -330,6 +352,7 @@ router.post(
                         transport_type,
                         route_id,
                         location_id,
+                        depot_id,
                         start_point,
                         end_point,
                         location_details,
@@ -339,6 +362,7 @@ router.post(
                     )
                     OUTPUT
                         INSERTED.found_item_id,
+                        INSERTED.depot_id,
                         INSERTED.status,
                         INSERTED.created_at
                     VALUES (
@@ -347,6 +371,7 @@ router.post(
                         @transportType,
                         @routeId,
                         @locationId,
+                        @depotId,
                         @startPoint,
                         @endPoint,
                         @locationDetails,
@@ -448,17 +473,13 @@ router.post(
                 .query(`
                     UPDATE dbo.FoundItems
                     SET
-                        depot_id = @depotId,
                         received_by = @receivedBy,
                         received_at = SYSDATETIME(),
                         status = 'Published',
                         updated_at = SYSDATETIME()
                     WHERE found_item_id = @foundItemId
                       AND status = 'PendingDepotReceipt'
-                      AND (
-                          depot_id = @depotId
-                          OR depot_id IS NULL
-                      );
+                      AND depot_id = @depotId;
 
                     SELECT @@ROWCOUNT AS affectedRows;
                 `);
@@ -486,8 +507,6 @@ router.post(
     }
 );
 
-
-// POST confirm physical collection by the passenger
 
 // POST confirm physical collection by the passenger
 router.post(
@@ -619,7 +638,6 @@ router.post(
         }
     }
 );
-
 
 
 module.exports = router;

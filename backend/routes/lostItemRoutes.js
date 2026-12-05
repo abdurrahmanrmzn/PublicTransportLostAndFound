@@ -5,7 +5,7 @@ const fs = require("fs");
 
 const { sql, connectDB } = require("../config/db");
 const { authenticateToken } = require("../middleware/auth");
-const upload = require("../config/upload");
+const { upload, validateImageContent } = require("../config/upload");
 
 // GET all lost-item reports
 
@@ -85,6 +85,7 @@ router.post(
             next();
         });
     },
+    validateImageContent,
     async (req, res) => {
         const uploadedFiles = req.files || [];
         let transaction;
